@@ -23,19 +23,25 @@ MyInsurance/
 │   └── prod/main.tf
 ├── iosApp/               # placeholder
 ├── riskAssessment/       # placeholder
+├── scripts/
+│   └── validate.sh       # local fmt + validate checks (no cloud access)
+├── .github/
+│   ├── dependabot.yml    # weekly update checks for GitHub Actions and Terraform stages
+│   └── workflows/ci.yml  # runs scripts/validate.sh on push and pull request
 ├── .gitignore
 └── README.md
 ```
 
 Each stage folder contains:
 
-- a `terraform` block with an **S3 remote backend** (state locking via DynamoDB, encryption enabled), and
+- a `terraform` block with `required_version >= 1.5.0` and an **S3 remote backend**
+  (state locking via DynamoDB, encryption enabled), and
 - a module call to `s3-bucket` from the shared module repository
   (`github.com/larswillrich/terraforf-modules-example//s3-bucket`).
 
 ## Prerequisites
 
-- Terraform CLI (no version is pinned in the repository; a current 1.x release is recommended).
+- Terraform CLI **1.5.0 or newer** (the CI pipeline uses 1.9.8; a current 1.x release is recommended).
 - AWS CLI with credentials for the target account. Configure them with `aws configure` or a named
   profile / environment variables. The credentials are never stored in this repository.
 - Read/write access to the state bucket `terraform-state-lars-willrich` and the lock table
@@ -55,6 +61,43 @@ terraform apply       # apply after reviewing the plan
 
 Always run `plan` before `apply` and review the output, especially for `prod`.
 
+## Validation and tests
+
+Formatting and validation can be checked without any AWS credentials or state backend:
+
+```bash
+scripts/validate.sh
+```
+
+The script performs these steps:
+
+1. `terraform fmt -check -recursive` – fails if any `.tf` file is not canonically formatted
+   (run `terraform fmt -recursive` to fix it).
+2. For every stage folder with a non-empty `main.tf`: `terraform init -backend=false` followed by
+   `terraform validate`. The backend is skipped, so no state bucket is touched and nothing is
+   created in AWS. A `.terraform.lock.hcl` created by `init` is removed again unless it was
+   already committed.
+
+The script needs the `terraform` CLI in `PATH` and Git access to the module repository (the
+module is fetched during `init`). It exits with a non-zero status on any failure.
+
+There is no separate unit-test suite, because the repository contains only declarative
+configuration. Behavioural checks belong in `terraform plan` against the target stage.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push to `master`, on every pull request and on manual
+dispatch. It checks out the repository, installs Terraform 1.9.8 via `hashicorp/setup-terraform`
+and runs `scripts/validate.sh`. The job uses read-only repository permissions and has no AWS
+credentials, so it cannot plan or apply anything.
+
+## Dependency updates
+
+`.github/dependabot.yml` checks weekly for:
+
+- new major/minor/patch versions of the GitHub Actions used in the CI workflow,
+- updates for the Terraform stage folders (`damageCase/dev`, `damageCase/int`, `damageCase/prod`).
+
 ## Configuration
 
 Configuration lives in the `main.tf` files of each stage. There are no variable files or
@@ -62,6 +105,7 @@ secrets in the repository.
 
 | Setting | Where | Purpose |
 | --- | --- | --- |
+| `required_version` | `terraform` block | Minimum Terraform CLI version (`>= 1.5.0`) |
 | `backend "s3" { bucket, key, region }` | `terraform` block | Location of the remote state file |
 | `dynamodb_table` | `terraform` block | Lock table preventing concurrent applies |
 | `encrypt = true` | `terraform` block | Server-side encryption of the state file |
@@ -82,7 +126,8 @@ them can make Terraform plan to replace or create resources:
 - `damageCase/int/main.tf` and `damageCase/prod/main.tf` both set `account = "myinsurance-dev"`.
   For `prod` this looks like a copy-paste error (the state key says `myinsurance-prod`).
 - The module source contains `terraforf-modules-example`, which may be a typo of
-  `terraform-modules-example`. Verify the repository name before changing it.
+  `terraform-modules-example`. Verify the repository name before changing it. If the module
+  repository does not exist under this name, the CI validation step fails during `init`.
 
 ## Legacy notes
 

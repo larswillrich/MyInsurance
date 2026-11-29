@@ -1,4 +1,6 @@
 terraform {
+  required_version = ">= 1.5.0"
+
   backend "s3" {
     bucket         = "terraform-state-lars-willrich"
     key            = "larswillrich/myInsuranceExample/damagecase/myinsurance-prod/terraform.tfstate"
@@ -9,9 +11,9 @@ terraform {
 }
 
 module "s3-bucket" {
-  source              = "github.com/larswillrich/terraforf-modules-example//s3-bucket"
-  organization        = "myinsurance"
-  organizationUnit    = "damagecase"
-  account             = "myinsurance-dev"
-  stage               = "prod"
+  source           = "github.com/larswillrich/terraforf-modules-example//s3-bucket"
+  organization     = "myinsurance"
+  organizationUnit = "damagecase"
+  account          = "myinsurance-dev"
+  stage            = "prod"
 }
